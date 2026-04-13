@@ -1,107 +1,101 @@
-using System.IO;
-using System.Net;
-using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Azure.WebJobs;
-using Microsoft.Azure.WebJobs.Extensions.Http;
+using Microsoft.Azure.Functions.Worker;
+using Microsoft.Extensions.Logging;
+using GrapeCity.ActiveReports;
+using GrapeCity.ActiveReports.Export.Pdf.Page;
+using GrapeCity.ActiveReports.Rendering.IO;
 using Microsoft.Azure.WebJobs.Extensions.OpenApi.Core.Attributes;
 using Microsoft.Azure.WebJobs.Extensions.OpenApi.Core.Enums;
-using Microsoft.Extensions.Logging;
 using Microsoft.OpenApi.Models;
-using Newtonsoft.Json;
-using GrapeCity.ActiveReports;
-using GrapeCity.ActiveReports.Extensibility.Rendering;
-using GrapeCity.ActiveReports.Rendering.IO;
-using System.Collections.Specialized;
-using System.Globalization;
-using System.Threading;
-using static GrapeCity.Enterprise.Data.DataEngine.DataProcessing.DataProcessor;
+using System.Net;
 using System.Reflection;
-using System;
+using System.Text.Json;
 
-namespace FunctionReportsApp
+namespace FunctionReportsApp;
+
+public class Function1
 {
-    public class Function1
+    private readonly ILogger<Function1> _logger;
+
+    public Function1(ILogger<Function1> logger)
     {
-        private readonly ILogger<Function1> _logger;
+        _logger = logger;
+    }
 
-        public Function1(ILogger<Function1> log)
+    [Function("Function1")]
+    [OpenApiOperation(operationId: "Run", tags: new[] { "datajson" }, Summary = "Run function", Description = "This function processes a request and returns a PDF.", Visibility = OpenApiVisibilityType.Important)]
+    [OpenApiSecurity("function_key", SecuritySchemeType.ApiKey, Name = "code", In = OpenApiSecurityLocationType.Query)]
+    [OpenApiParameter(name: "datajson", In = ParameterLocation.Query, Required = true, Type = typeof(string), Description = "The **DataJson** parameter")]
+    [OpenApiResponseWithBody(statusCode: HttpStatusCode.OK, contentType: "application/pdf", bodyType: typeof(byte[]), Description = "The OK response")]
+    public async Task<IActionResult> Run([HttpTrigger(AuthorizationLevel.Function, "get", "post")] HttpRequest req)
+    {
+        _logger.LogInformation("C# HTTP trigger function processed a request.");
+        //return new OkObjectResult("Welcome to Azure Functions!");
+
+        //ã‚¯ã‚¨ãƒªãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿ã‚’å–å¾—
+        string? datajson = req.Query["datajson"];
+
+        //ãƒªã‚¯ã‚¨ã‚¹ãƒˆãƒœãƒ‡ã‚£ã‚’å–å¾—
+        string requestBody = await new StreamReader(req.Body).ReadToEndAsync();
+        if (!string.IsNullOrWhiteSpace(requestBody) && datajson == null)
         {
-            _logger = log;
+            using var doc = JsonDocument.Parse(requestBody);
+            var data = doc.RootElement;
+            if (data.TryGetProperty("datajson", out var datajsonElement))
+            {
+                datajson = datajsonElement.GetRawText();
+            }
         }
 
-        [FunctionName("Function1")]
-        [OpenApiOperation(operationId: "Run", tags: new[] { "datajson" }, Summary = "Run function", Description = "This function processes a request and returns a PDF.", Visibility = OpenApiVisibilityType.Important)]
-        [OpenApiSecurity("function_key", SecuritySchemeType.ApiKey, Name = "code", In = OpenApiSecurityLocationType.Query)]
-        [OpenApiParameter(name: "datajson", In = ParameterLocation.Query, Required = true, Type = typeof(string), Description = "The **DataJson** parameter")]
-        [OpenApiResponseWithBody(statusCode: HttpStatusCode.OK, contentType: "application/pdf", bodyType: typeof(byte[]), Description = "The OK response")]
-        public async Task<IActionResult> Run(
-            [HttpTrigger(AuthorizationLevel.Function, "get", "post", Route = null)] HttpRequest req)
+        //ActionResultã‚’è¨­å®š
+        ActionResult result;
+        try
         {
-            _logger.LogInformation("C# HTTP trigger function processed a request.");
-            //ƒNƒGƒŠƒpƒ‰ƒ[ƒ^‚ğæ“¾
-            string datajson = req.Query["datajson"];
+            //ã‚¢ã‚»ãƒ³ãƒ–ãƒªå–å¾—
+            var assembly = Assembly.GetExecutingAssembly();
 
-            //ƒŠƒNƒGƒXƒgƒ{ƒfƒB‚ğæ“¾
-            string requestBody = await new StreamReader(req.Body).ReadToEndAsync();
-            dynamic data = JsonConvert.DeserializeObject(requestBody);
-            // ƒNƒGƒŠƒpƒ‰ƒ[ƒ^‚ª‹ó‚Ìê‡AƒŠƒNƒGƒXƒgƒ{ƒfƒB‚Ìdatajson‚ğg—p  
-            if (datajson == null && data != null)
+            //ãƒ¬ãƒãƒ¼ãƒˆãƒ•ã‚¡ã‚¤ãƒ«ã®ã‚¹ãƒˆãƒªãƒ¼ãƒ ã‚’å–å¾—
+            using var stream = assembly.GetManifestResourceStream("FunctionReportsApp.Invoice_bluegray.rdlx")
+                ?? throw new InvalidOperationException("ãƒ¬ãƒãƒ¼ãƒˆãƒ•ã‚¡ã‚¤ãƒ«ãŒè¦‹ã¤ã‹ã‚Šã¾ã›ã‚“ã€‚");
+
+            //ãƒ¬ãƒãƒ¼ãƒˆãƒ•ã‚¡ã‚¤ãƒ«ã‚’èª­ã¿è¾¼ã¿
+            var pageReport = new PageReport(new StreamReader(stream!));
+
+            //ãƒ•ã‚©ãƒ³ãƒˆã®è¨­å®š
+            pageReport.FontResolver = new EmbeddedFontResolver();
+
+
+            //ãƒ¬ãƒãƒ¼ãƒˆã«ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿ã‚’è¨­å®š
+            pageReport.Document.Parameters[0].Values[0].Value = datajson;
+
+            //PDFå‡ºåŠ›è¨­å®š
+            Settings pdfSetting = new Settings();
+            PdfRenderingExtension pdfRenderingExtension = new PdfRenderingExtension();
+            MemoryStreamProvider outputProvider = new MemoryStreamProvider();
+
+            //PDFãƒ¬ãƒ³ãƒ€ãƒªãƒ³ã‚°
+            pageReport.Document.Render(pdfRenderingExtension, outputProvider, pdfSetting);
+
+            //PDFãƒ•ã‚¡ã‚¤ãƒ«ã‚’MemoryStreamã«å¤‰æ›
+            System.IO.MemoryStream ms = new System.IO.MemoryStream();
+            outputProvider.GetPrimaryStream().OpenStream().CopyTo(ms);
+
+            //ActionResultã«PDFãƒ•ã‚¡ã‚¤ãƒ«ã‚’è¨­å®š
+            result = new FileContentResult(ms.ToArray(), "application/pdf")
             {
-                // datajson‚ª‘¶İ‚·‚é‚©Šm”F‚µA•¶š—ñ‚É•ÏŠ·‚·‚é  
-                datajson = JsonConvert.SerializeObject(data.datajson);
-            }
-
-            //ActionResult‚ğİ’è
-            ActionResult result;
-
-            try
-            {
-                //ƒAƒZƒ“ƒuƒŠæ“¾
-                var assembly = Assembly.GetExecutingAssembly();
-
-                //ƒŒƒ|[ƒgƒtƒ@ƒCƒ‹‚ÌƒXƒgƒŠ[ƒ€‚ğæ“¾
-                var stream = assembly.GetManifestResourceStream("FunctionReportsApp.Invoice_bluegray.rdlx");
-                var streamReader = new StreamReader(stream);
-
-                //ƒŒƒ|[ƒgƒtƒ@ƒCƒ‹‚ğ“Ç‚İ‚İ
-                GrapeCity.ActiveReports.PageReport pageReport = new PageReport(streamReader);
-                //ƒtƒHƒ“ƒg‚Ìİ’è
-                pageReport.FontResolver = new EmbeddedFontResolver();
-
-                //ƒŒƒ|[ƒg‚Éƒpƒ‰ƒ[ƒ^‚ğİ’è
-                pageReport.Document.Parameters[0].Values[0].Value = datajson;
-
-                //PDFo—Íİ’è
-                GrapeCity.ActiveReports.Export.Pdf.Page.Settings pdfSetting = new GrapeCity.ActiveReports.Export.Pdf.Page.Settings();
-                GrapeCity.ActiveReports.Export.Pdf.Page.PdfRenderingExtension pdfRenderingExtension = new GrapeCity.ActiveReports.Export.Pdf.Page.PdfRenderingExtension();
-                GrapeCity.ActiveReports.Rendering.IO.MemoryStreamProvider outputProvider = new GrapeCity.ActiveReports.Rendering.IO.MemoryStreamProvider();
-
-                //PDFƒŒƒ“ƒ_ƒŠƒ“ƒO
-                pageReport.Document.Render(pdfRenderingExtension, outputProvider, pdfSetting);
-
-                //PDFƒtƒ@ƒCƒ‹‚ğMemoryStream‚É•ÏŠ·
-                System.IO.MemoryStream ms = new System.IO.MemoryStream();
-                outputProvider.GetPrimaryStream().OpenStream().CopyTo(ms);
-
-                //ActionResult‚ÉPDFƒtƒ@ƒCƒ‹‚ğİ’è
-                result = new FileContentResult(ms.ToArray(), "application/pdf")
-                {
-                    FileDownloadName = "report.pdf"
-                };
-            }
-            catch (Exception ex)    //ƒGƒ‰[ˆ—
-            {
-                //ƒGƒ‰[‚ÍƒXƒe[ƒ^ƒXƒR[ƒh500‚ğ•Ô‚·
-                result = new StatusCodeResult(500);
-
-                //ƒGƒ‰[ƒƒO‚ğo—Í
-                _logger.LogInformation(ex.Message);
-            }
-
-            return result;
+                FileDownloadName = "report.pdf"
+            };
         }
+        catch (Exception ex)    //ã‚¨ãƒ©ãƒ¼å‡¦ç†
+        {
+            //ã‚¨ãƒ©ãƒ¼æ™‚ã¯ã‚¹ãƒ†ãƒ¼ã‚¿ã‚¹ã‚³ãƒ¼ãƒ‰500ã‚’è¿”ã™
+            result = new StatusCodeResult(500);
+
+            //ã‚¨ãƒ©ãƒ¼ãƒ­ã‚°ã‚’å‡ºåŠ›
+            _logger.LogInformation(ex.Message);
+        }
+
+        return result;
     }
 }
-

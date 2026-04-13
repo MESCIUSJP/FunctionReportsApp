@@ -2,7 +2,7 @@
   "profiles": {
     "FunctionReportsApp": {
       "commandName": "Project",
-      "commandLineArgs": "--port 7040",
+      "commandLineArgs": "--port 7157",
       "launchBrowser": false
     }
   }
